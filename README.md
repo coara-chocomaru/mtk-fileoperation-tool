@@ -18,7 +18,7 @@ python -m pip install -r requirements.txt
 ## 使用例
 
 Preloaderから接続する場合は `--pl`、METAへ直接接続する場合は `--meta` を指定します。
-※上手く使えなかったらsudo env などを付けて試して下さい。
+- ※上手く使えなかったらsudo env などを付けて試して下さい。
 ```bash
 python mtk_meta_fs.py --pl fs ls -l /
 python mtk_meta_fs.py --pl fs pull /system/build.prop ./build.prop
