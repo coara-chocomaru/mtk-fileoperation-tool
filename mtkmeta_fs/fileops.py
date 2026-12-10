@@ -69,13 +69,6 @@ def _validate_entry_name(name):
         raise FileOperationError("invalid remote directory entry name: %r" % name)
 
 
-def _split_remote(path):
-    clean = posixpath.normpath(path) if path else "/"
-    if clean == "/":
-        return "/", ""
-    return posixpath.dirname(clean) or "/", posixpath.basename(clean)
-
-
 def _stream_pull(client, remote, sink, skip=0, limit=None, progress=None, drain_seconds=20.0):
     if skip < 0 or (limit is not None and limit < 0):
         raise ValueError("skip and limit must be non-negative")
@@ -150,21 +143,14 @@ def fs_pull(client, remote, local, progress=None, overwrite=False):
     return {"remote": remote, "local": local, "bytes": info["bytes"], "seconds": round(elapsed, 2), "kib_per_sec": round(info["bytes"] / 1024 / elapsed, 1)}
 
 
-def fs_stat(client, path):
-    parent, base = _split_remote(path)
-    if not base:
-        return {"name": "/", "type": "dir", "size": 0, "path": "/"}
-    for entry in fs_list(client, parent, base):
-        if entry["name"] == base:
-            result = dict(entry)
-            result["path"] = posixpath.join(parent, base)
-            return result
-    return None
-
-
 def _remote_path_exists(client, path):
+    clean = posixpath.normpath(path) if path else "/"
+    if clean == "/":
+        return True
+    parent = posixpath.dirname(clean) or "/"
+    base = posixpath.basename(clean)
     try:
-        return fs_stat(client, path) is not None
+        return any(entry["name"] == base for entry in fs_list(client, parent, base))
     except FileOperationError:
         return False
 
