@@ -18,7 +18,6 @@ from mtkmeta_fs.fileops import (
     fs_pull_tree,
     fs_push,
     fs_push_tree,
-    fs_stat,
     fs_touch,
     fs_walk,
 )
@@ -72,9 +71,6 @@ def build_parser():
     p.add_argument("--depth", type=int)
     p.add_argument("--pattern", default="*")
 
-    p = actions.add_parser("stat", help="show remote file information")
-    p.add_argument("path")
-
     p = actions.add_parser("find", help="find entries by name/type")
     p.add_argument("path")
     p.add_argument("--name", default="")
@@ -104,11 +100,9 @@ def build_parser():
     p.add_argument("local")
     p.add_argument("remote")
     p.add_argument("-r", "--recursive", action="store_true")
-    p.add_argument("--yes", action="store_true", help="required confirmation for remote writes")
 
     p = actions.add_parser("touch", help="create an empty remote file")
     p.add_argument("remote")
-    p.add_argument("--yes", action="store_true", help="required confirmation for remote writes")
 
 
     actions.add_parser("id", help="read meta_tst process status and SELinux label")
@@ -120,7 +114,6 @@ def build_parser():
     p.add_argument("--overwrite", action="store_true")
     p = nvram_actions.add_parser("restore", help="restore AllMap and AllFile")
     p.add_argument("directory")
-    p.add_argument("--yes", action="store_true", help="required confirmation for device NVRAM restore")
     top.add_parser("reboot", help="reboot the device from META (FT ID 118)")
     return parser
 
@@ -197,12 +190,6 @@ def dispatch_fs(args, client):
         else:
             print_entries(entries, args.long)
         return EXIT_OK
-    if action == "stat":
-        result = fs_stat(client, args.path)
-        if result is None:
-            raise FileOperationError("remote path does not exist: %s" % args.path)
-        emit(args, result)
-        return EXIT_OK
     if action == "find":
         result = fs_find(client, args.path, args.name, args.type, args.depth)
         if args.json:
@@ -233,8 +220,6 @@ def dispatch_fs(args, client):
         emit(args, result)
         return EXIT_OK
     if action == "push":
-        if not args.yes:
-            raise FileOperationError("remote write requires --yes")
         if args.recursive:
             if not os.path.isdir(args.local):
                 raise FileOperationError("local directory does not exist: %s" % args.local)
@@ -250,8 +235,6 @@ def dispatch_fs(args, client):
         emit(args, result)
         return EXIT_OK
     if action == "touch":
-        if not args.yes:
-            raise FileOperationError("remote write requires --yes")
         result = fs_touch(client, args.remote)
         emit(args, result)
         return EXIT_OK if result["exists"] else EXIT_COMMAND
@@ -270,8 +253,6 @@ def dispatch_nvram(args, client):
         emit(args, result)
         return EXIT_OK
     if args.action == "restore":
-        if not args.yes:
-            raise NvramError("NVRAM restore changes device data; specify --yes")
         update = progress_printer("NVRAM RESTORE")
         result = nvram_restore(client, args.directory, update)
         progress_done()
@@ -297,8 +278,6 @@ def main(argv=None):
         parser.error("--depth must be non-negative")
     if args.group == "nvram":
         if args.action == "restore":
-            if not args.yes:
-                parser.error("nvram restore requires --yes")
             for index in (0, 1):
                 path = os.path.join(args.directory, "nvram_backup_%d.bin" % index)
                 if not os.path.isfile(path):
