@@ -40,8 +40,8 @@ def add_connection_options(parser):
     parser.add_argument("--preloader-port", metavar="PORT", help="Preloader COM/tty port; auto-detected when omitted")
     parser.add_argument("--meta-port", metavar="PORT", help="META COM/tty port; auto-detected when omitted")
     parser.add_argument("--preloader-wait", type=float, default=0.0, metavar="SEC", help="Preloader detection timeout; 0 waits indefinitely")
-    parser.add_argument("--meta-wait", type=float, default=180.0, metavar="SEC", help="wait for 0E8D:2007")
-    parser.add_argument("--alive-wait", type=float, default=90.0, metavar="SEC", help="wait for META TestAlive after USB enumeration")
+    parser.add_argument("--meta-wait", type=float, default=0.0, metavar="SEC", help="wait for 0E8D:2007; 0 waits indefinitely")
+    parser.add_argument("--alive-wait", type=float, default=0.0, metavar="SEC", help="wait for META TestAlive after USB enumeration; 0 waits indefinitely")
     parser.add_argument("--ready-timeout", type=float, default=30.0, metavar="SEC")
     parser.add_argument("--response-timeout", type=float, default=10.0, metavar="SEC")
     parser.add_argument("--meta-timeout", type=float, default=5.0, metavar="SEC")
@@ -54,11 +54,8 @@ def add_connection_options(parser):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="mtk_meta_fs.py",
-        description="MTK Preloader -> META 0E8D:2007 FS and NVRAM backup/restore tool",
+        description="Automatically detect MTK META 0E8D:2007 or transition from Preloader 0E8D:2000",
     )
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--pl", action="store_true", help="detect Preloader 0E8D:2000, request META, then detect 0E8D:2007")
-    mode.add_argument("--meta", action="store_true", help="skip Preloader and connect directly to META 0E8D:2007")
     add_connection_options(parser)
     top = parser.add_subparsers(dest="group", required=True)
     fs = top.add_parser("fs", help="FileOperation filesystem commands only")
@@ -268,8 +265,6 @@ def main(argv=None):
         pass
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.meta and args.preloader_port:
-        parser.error("--preloader-port can only be used with --pl")
     for name in ("preloader_wait", "meta_wait", "alive_wait", "ready_timeout", "response_timeout", "meta_timeout", "handoff_delay", "poll"):
         value = getattr(args, name)
         if value < 0 or (name in ("ready_timeout", "response_timeout", "meta_timeout", "poll") and value == 0):
