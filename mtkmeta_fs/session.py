@@ -45,6 +45,60 @@ def _choose_meta(rows, preloader_row, baseline):
     return None
 
 
+def _choose_direct_meta(rows, explicit_port=None):
+    if not rows:
+        return None
+    if explicit_port:
+        selected = next((row for row in rows if row["device"].upper() == explicit_port.upper()), None)
+        if selected is not None:
+            return selected
+    if len(rows) == 1:
+        return rows[0]
+    names = ", ".join(row["device"] for row in rows)
+    raise SessionError("multiple 0E8D:2007 serial ports found; specify --meta-port: " + names)
+
+
+def _wait_for_auto_target(args):
+    started = time.monotonic()
+    waiting_reported = False
+    print("[AUTO] Searching for META USB 0E8D:2007 first")
+    while True:
+        meta_rows = matching_ports(META_PID)
+        meta_row = _choose_direct_meta(meta_rows, args.meta_port)
+        if meta_row is not None:
+            print("[META USB] detected %s (0E8D:2007) %s" % (meta_row["device"], meta_row.get("description", "")))
+            print("[AUTO] Existing META device selected; Preloader transition is skipped")
+            return "meta", meta_row, set()
+
+        if args.preloader_port:
+            preloader_row = _wait_for_preloader(args.preloader_port, args.preloader_wait, args.poll)
+            latest_meta = _choose_direct_meta(matching_ports(META_PID), args.meta_port)
+            if latest_meta is not None:
+                print("[META USB] detected %s (0E8D:2007) %s" % (latest_meta["device"], latest_meta.get("description", "")))
+                print("[AUTO] Existing META device selected; Preloader transition is skipped")
+                return "meta", latest_meta, set()
+            print("[AUTO] Preloader selected; requesting META transition")
+            return "preloader", preloader_row, {_key(row) for row in meta_rows}
+
+        preloader_row = _choose_preloader(matching_ports(PRELOADER_PID))
+        if preloader_row is not None:
+            latest_meta = _choose_direct_meta(matching_ports(META_PID), args.meta_port)
+            if latest_meta is not None:
+                print("[META USB] detected %s (0E8D:2007) %s" % (latest_meta["device"], latest_meta.get("description", "")))
+                print("[AUTO] Existing META device selected; Preloader transition is skipped")
+                return "meta", latest_meta, set()
+            print("[OPEN] %s (0E8D:2000) %s" % (preloader_row["device"], preloader_row.get("description", "")))
+            print("[AUTO] Preloader detected; requesting META transition")
+            return "preloader", preloader_row, {_key(row) for row in meta_rows}
+
+        if args.preloader_wait and time.monotonic() - started >= args.preloader_wait:
+            raise SessionError("neither META USB 0E8D:2007 nor Preloader USB 0E8D:2000 was detected before timeout")
+        if not waiting_reported:
+            print("[WAIT] META 0E8D:2007 or Preloader 0E8D:2000")
+            waiting_reported = True
+        time.sleep(args.poll)
+
+
 def _wait_for_preloader(explicit_port, timeout, poll):
     if explicit_port:
         rows = matching_ports(PRELOADER_PID)
@@ -177,17 +231,12 @@ def _make_trace(enabled):
 
 def open_meta_session(args):
     trace = _make_trace(args.trace)
+    mode, target_row, baseline = _wait_for_auto_target(args)
 
-    if args.meta:
-        print("[MODE] direct META connection (--meta); Preloader is not opened")
-        meta_row = _wait_for_meta_direct(args.meta_port, args.meta_wait, args.poll)
-        return _wait_for_alive(meta_row, args.alive_wait, args.poll, args.meta_timeout, trace)
-    if not args.pl:
-        raise SessionError("select exactly one connection mode: --pl or --meta")
+    if mode == "meta":
+        return _wait_for_alive(target_row, args.alive_wait, args.poll, args.meta_timeout, trace)
 
-    preloader_row = _wait_for_preloader(args.preloader_port, args.preloader_wait, args.poll)
-    baseline = {_key(row) for row in matching_ports(META_PID)}
-    print("[MODE] Preloader to META transition (--pl)")
+    preloader_row = target_row
     print("[INFO] Preloader port: %s" % preloader_row["device"])
     preloader = None
     try:
